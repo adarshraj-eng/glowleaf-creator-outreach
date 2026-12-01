@@ -102,7 +102,9 @@ export async function syncInbox(c: Campaign, atMin: number, fetchImpl: typeof fe
         // Only the invited creator can answer for their invitation: not bounces, not third parties.
         const sender = (/<([^>]+)>/.exec(g.from)?.[1] ?? g.from).trim().toLowerCase();
         if (/^(?:mailer-daemon|postmaster)@/.test(sender) || g.contentType.includes("report")) continue;
-        if (sender !== t.email) {
+        // "you+riya@gmail.com" is the same mailbox as "you@gmail.com" (replies come from the plain address).
+        const mailbox = (e: string) => e.replace(/\+[^@]*@/, "@");
+        if (mailbox(sender) !== mailbox(t.email)) {
           console.warn(`[mailer] ${c.id}: ignored a message in ${t.inviteId}'s thread from someone other than the creator`);
           continue;
         }
