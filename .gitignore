@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# vitest cache
+.vitest/
+
+# red-team scratch tests
+tests/_rt*/

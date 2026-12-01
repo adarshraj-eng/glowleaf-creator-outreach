@@ -105,7 +105,9 @@ export type Campaign = {
 };
 
 export type Understanding = {
-  intent: "accept" | "decline" | "counter" | "opt_out" | "unclear";
+  intent: "accept" | "decline" | "counter" | "opt_out" | "unclear" | "auto_reply";
+  /** The creator pushes for a higher fee without naming one ("too low", "can you do better?"). */
+  wants_more?: boolean;
   /** The fee the creator is asking for, if we could find one. */
   asked_fee: number | null;
   /** Topics the brief does not cover (exclusivity, ad usage rights, ...). */

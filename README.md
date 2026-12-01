@@ -30,14 +30,19 @@ upload  ->  roster.xlsx ->  fees, cap, brief -> validate roster, timers, fee cap
   - No reply: one reminder, then `NO_RESPONSE`. Hard stop at 120 minutes so the summary always arrives inside
     two hours.
   - Opt-out ("stop emailing me"): `DECLINED`, never emailed again, across all of that creator's invitations.
+  - After the counter at the maximum, a refusal or "still too low" gets the polite no and `DECLINED`.
+  - Out-of-office and other automatic replies are ignored; the reminder clock keeps running.
 - `lib/emails.ts` holds all wording. Creator emails start with `[INV-001]`.
+- Every API route returns JSON, including for broken input (400 when the body can't be read, 422 when the roster
+  is unusable, 404 for an unknown campaign). Each campaign change runs under a per-campaign lock.
 
 ## Run it
 
 ```
 npm install
 npm run dev       # http://localhost:3000
-npm test          # 81 tests: reply reading, fee cap, every rule above, roster validation
+npm test          # 372 tests: reply reading, fee cap, every rule above, roster validation, API errors,
+                  # parallel requests, and a 250-reply regression corpus from an adversarial review
 ```
 
 Click **Try the demo roster** to watch 11 made-up creators play every case, or **Simulate all creators**.

@@ -208,8 +208,17 @@ export function receiveReply(c: Campaign, r: Reply, atMin: number): ReplyResult 
     invite_id: t.invite.invite_id, audience: "creator",
   });
 
-  const u = understand(r.body, `${t.invite.deliverables} ${t.invite.campaign}`);
+  const u = understand(r.body, `${t.invite.deliverables} ${t.invite.campaign}`, {
+    standing_fee: t.standing_fee,
+    standard_fee: t.creator.standard_fee,
+    max_fee: t.creator.max_fee,
+  });
   t.last_note = u.note;
+
+  // An out-of-office or other automatic reply is not an answer: the timers keep running.
+  if (u.intent === "auto_reply") {
+    return { matched: true, invite_id: t.invite.invite_id, understanding: u, outcome: "Automatic reply ignored; still waiting for a real answer." };
+  }
 
   // Opting out always counts, even on a closed thread.
   if (u.intent === "opt_out") {
@@ -247,6 +256,8 @@ function decide(c: Campaign, t: Thread, u: Understanding, rawBody: string, atMin
 
   switch (u.intent) {
     case "decline":
+      // After our best offer, any refusal gets the polite no the brief asks for.
+      if (t.phase === "COUNTERED") emailCreator(c, t, "polite_no", politeNoEmail(inv, cr), atMin);
       close(t, "DECLINED", "Creator declined", atMin);
       return "DECLINED";
 
@@ -273,6 +284,12 @@ function decide(c: Campaign, t: Thread, u: Understanding, rawBody: string, atMin
     }
 
     default: {
+      // Still wants more after we came back with the maximum: a polite no.
+      if (u.wants_more && t.phase === "COUNTERED") {
+        emailCreator(c, t, "polite_no", politeNoEmail(inv, cr), atMin);
+        close(t, "DECLINED", "Still wanted more than the approved maximum", atMin);
+        return "DECLINED (still wants more after the maximum): polite no sent";
+      }
       if (t.clarifications < 1) {
         t.clarifications = 1;
         t.phase = "CLARIFYING";

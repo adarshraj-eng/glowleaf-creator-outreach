@@ -1,9 +1,15 @@
-import { json, preflight } from "@/lib/api";
+import { errorResponse, json, preflight } from "@/lib/api";
+import { storageKind } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export const OPTIONS = preflight;
 
+/** `storage` is "redis" when Upstash Redis env vars are set (shared, durable state), else "memory" (per instance). */
 export async function GET() {
-  return json({ ok: true, service: "glowleaf-creator-outreach", time: new Date().toISOString() });
+  try {
+    return json({ ok: true, service: "glowleaf-creator-outreach", time: new Date().toISOString(), storage: storageKind() });
+  } catch (e) {
+    return errorResponse(e, "health check");
+  }
 }
