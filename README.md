@@ -80,3 +80,20 @@ Campaign state is kept in memory plus a temp file, which is fine for a single wa
 state across serverless instances, add an Upstash Redis store from the Vercel Marketplace; the app picks up
 `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) automatically.
 `POST /api/run` needs no storage at all.
+
+## Real email from Gmail (optional)
+
+The brand manager can connect her Gmail with Google sign-in. A campaign started with **Send real emails** ticked
+then sends every email from that Gmail to the real recipients, and reads creator replies back from the Gmail
+threads automatically (each time the campaign is opened or refreshed). Everything is still recorded in the app.
+
+Setup (Google Cloud Console): enable the Gmail API, create an OAuth consent screen (External, Testing, add your
+Gmail as a test user) and a Web OAuth client with the redirect URI
+`https://<your-app>/api/auth/google/callback`. In Vercel set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and
+`SEND_PASSCODE` (a long passphrase). Optional: `APP_URL` if the app runs on a custom domain.
+
+Safety: the site is public, so connecting Gmail, sending real email and typing replies on a real campaign all need
+the passcode (locked for 15 minutes after repeated wrong guesses). Sign-in is tied to the browser that started it.
+`/api/run` never sends. At most 30 real emails per campaign. Only the invited creator's own replies are read
+(bounces and third parties are ignored), in the order they arrived. Fast-forward and simulated creators are
+disabled on real campaigns. Tokens are kept server-side only; a revoked connection is detected and dropped.

@@ -1,6 +1,6 @@
 import { errorResponse, json, notFound, preflight, readTickMinutes, view } from "@/lib/api";
 import { advance, elapsedMinutes } from "@/lib/engine";
-import { withCampaign } from "@/lib/store";
+import { loadCampaign, withCampaign } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +11,10 @@ export const OPTIONS = preflight;
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
+    // Real emails run on the real clock with real replies: no fast-forward or simulated creators.
+    if ((await loadCampaign(id))?.options.real_email) {
+      return json({ ok: false, message: "Not available on a campaign that sends real emails." }, 409);
+    }
     const tick = await readTickMinutes(req);
     const res = await withCampaign(id, (c) => {
       if ("error" in tick) return json({ ok: false, message: tick.error }, 400);

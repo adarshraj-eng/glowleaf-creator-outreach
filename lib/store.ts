@@ -26,7 +26,7 @@ const dir = path.join(os.tmpdir(), "glowleaf-outreach");
 const safe = (id: string) => /^[a-z0-9_]{3,40}$/i.test(id);
 
 const TTL_SECONDS = 86400;
-const LOCK_TTL_MS = 8000;
+const LOCK_TTL_MS = 30000;
 const LOCK_WAIT_MS = 6000;
 const REDIS_TIMEOUT_MS = 4000;
 const RELEASE_SCRIPT = "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end";
@@ -196,8 +196,11 @@ export async function withCampaign<T>(
       const result = await fn(c);
       // Real email only goes out while we hold the cross-instance lock, so two instances can't both send it.
       // Without the lock the emails stay pending and the next request delivers them.
-      if (!shared || releaseRemote) await deliverPending(c);
-      await saveCampaign(c);
+      const locked = !shared || Boolean(releaseRemote);
+      if (locked) await deliverPending(c);
+      // A real-email campaign is never saved without the lock: a stale copy could wipe the lock holder's delivery
+      // records and lead to the same emails being sent twice. The request still gets its (unsaved) view.
+      if (locked || !c.options.real_email) await saveCampaign(c);
       // A function result is built after delivery and saving, so the response shows the delivery status.
       return typeof result === "function" ? (result as () => T)() : result;
     } finally {
@@ -206,4 +209,35 @@ export async function withCampaign<T>(
   } finally {
     releaseLocal();
   }
+}
+
+/* Small key-value helpers (Redis when configured, else this instance's memory). Used for the Gmail connection. */
+const kvMem = ((globalThis as unknown as { __glowleafKv?: Map<string, { v: string; exp: number }> }).__glowleafKv ??= new Map());
+
+export async function kvGet(key: string): Promise<string | null> {
+  if (redisConfig()) {
+    try {
+      const v = await redis(["GET", `glowleaf:kv:${key}`]);
+      return typeof v === "string" ? v : null;
+    } catch (err) {
+      console.error(`[store] kvGet failed for ${key}`, err);
+    }
+  }
+  const hit = kvMem.get(key);
+  if (!hit || (hit.exp && hit.exp < Date.now())) return null;
+  return hit.v;
+}
+
+export async function kvSet(key: string, value: string, ttlSeconds?: number): Promise<void> {
+  kvMem.set(key, { v: value, exp: ttlSeconds ? Date.now() + ttlSeconds * 1000 : 0 });
+  if (redisConfig()) {
+    const cmd: (string | number)[] = ["SET", `glowleaf:kv:${key}`, value];
+    if (ttlSeconds) cmd.push("EX", ttlSeconds);
+    await redis(cmd);
+  }
+}
+
+export async function kvDel(key: string): Promise<void> {
+  kvMem.delete(key);
+  if (redisConfig()) await redis(["DEL", `glowleaf:kv:${key}`]);
 }

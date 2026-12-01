@@ -43,8 +43,14 @@ export default function Home() {
   const [over, setOver] = useState(false);
   const [reminder, setReminder] = useState(45);
   const [finalWait, setFinalWait] = useState(45);
-  const [emailMode, setEmailMode] = useState<"resend" | "simulated">("simulated");
+  const [gmail, setGmail] = useState<{ configured: boolean; connected: boolean; account: string | null }>({
+    configured: false,
+    connected: false,
+    account: null,
+  });
+  const [passcode, setPasscode] = useState("");
   const [realEmail, setRealEmail] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const id = view?.campaign_id;
   const running = view?.status === "RUNNING";
@@ -73,20 +79,41 @@ export default function Home() {
       fd.append("file", file);
       fd.append("reminder_after_minutes", String(reminder));
       fd.append("final_wait_minutes", String(finalWait));
-      if (realEmail && emailMode === "resend") fd.append("real_email", "true");
+      const real = realEmail && gmail.connected;
+      if (real) fd.append("real_email", "true");
       setSelected(null);
-      await call("/api/campaigns", { method: "POST", body: fd });
+      await call("/api/campaigns", { method: "POST", body: fd, headers: real ? { "X-Send-Passcode": passcode } : undefined });
     },
-    [call, reminder, finalWait, realEmail, emailMode],
+    [call, reminder, finalWait, realEmail, gmail.connected, passcode],
   );
 
-  // Is real email delivery (Resend) configured on the server?
+  // Is a Gmail account connected for real sending? Also report the result of a Google sign-in redirect.
   useEffect(() => {
-    fetch("/api/health", { cache: "no-store" })
+    fetch("/api/auth/google", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => d.email === "resend" && setEmailMode("resend"))
+      .then((d) => setGmail({ configured: Boolean(d.configured), connected: Boolean(d.connected), account: d.account ?? null }))
       .catch(() => {});
+    const q = new URLSearchParams(window.location.search).get("gmail");
+    if (q) {
+      const msg: Record<string, string> = {
+        connected: "Gmail connected. Tick “send real emails” before uploading a roster.",
+        cancelled: "Google sign-in was cancelled.",
+        expired: "The sign-in link expired. Please try again.",
+        error: "Google sign-in failed. Please try again.",
+      };
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNotice(msg[q] ?? null);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, []);
+
+  const connectGmail = async () => {
+    setErr(null);
+    const res = await fetch("/api/auth/google", { method: "POST", headers: { "X-Send-Passcode": passcode } });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok && d.url) window.location.href = d.url;
+    else setErr(d.message ?? "Could not start Google sign-in");
+  };
 
   const useDemo = async () => {
     const res = await fetch("/api/template?demo=1");
@@ -117,7 +144,7 @@ export default function Home() {
   const sendReply = async () => {
     if (!id || !selected || !reply.trim()) return;
     const data = await call(`/api/campaigns/${id}/reply`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", ...(passcode ? { "X-Send-Passcode": passcode } : {}) },
       body: JSON.stringify({ invite_id: selected, body: reply }),
     });
     if (data) setReply("");
@@ -170,17 +197,29 @@ export default function Home() {
           <button className="primary" onClick={useDemo} disabled={busy}>Try the demo roster (11 creators)</button>
           <span className="muted small">Uses made-up creators so you can see every case: yes, counter, over the cap, exclusivity, silence.</span>
         </div>
-        <label className="small" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, color: "var(--text)" }}>
-          <input
-            type="checkbox"
-            checked={realEmail && emailMode === "resend"}
-            disabled={emailMode !== "resend"}
-            onChange={(e) => setRealEmail(e.target.checked)}
-          />
-          {emailMode === "resend"
-            ? "Also send every email for real (Resend), delivered to the test inbox"
-            : "Real email sending is off on this server (emails are simulated and shown below)"}
-        </label>
+        {gmail.configured ? (
+          <div className="row" style={{ marginTop: 12 }}>
+            <input
+              type="password"
+              aria-label="Owner passcode"
+              placeholder="Owner passcode"
+              value={passcode}
+              onChange={(e) => setPasscode(e.target.value)}
+              style={{ width: 170, font: "inherit", padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "var(--text)" }}
+            />
+            {gmail.connected ? (
+              <label className="small" style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--text)" }}>
+                <input type="checkbox" checked={realEmail} onChange={(e) => setRealEmail(e.target.checked)} />
+                Send real emails from Gmail ({gmail.account}) and read replies automatically
+              </label>
+            ) : (
+              <button className="small" onClick={connectGmail} disabled={!passcode}>Connect Gmail (Sign in with Google)</button>
+            )}
+          </div>
+        ) : (
+          <p className="muted small" style={{ marginBottom: 0 }}>Emails are simulated and shown below (Gmail sending is not set up on this server).</p>
+        )}
+        {notice && <div className="alert warn" style={{ marginTop: 12, marginBottom: 0 }}>{notice}</div>}
         <details style={{ marginTop: 12 }}>
           <summary>Timing options</summary>
           <div className="opts">

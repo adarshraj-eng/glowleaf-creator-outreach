@@ -1,4 +1,5 @@
 import { errorResponse, json, persistAndRespond, preflight, readRoster, startFromInput } from "@/lib/api";
+import { checkPasscode } from "@/lib/gmail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,11 @@ export const OPTIONS = preflight;
 export async function POST(req: Request) {
   try {
     const input = await readRoster(req);
+    // Sending real email from the connected Gmail needs the owner's passcode (header X-Send-Passcode).
+    if (input.options.real_email) {
+      const pc = await checkPasscode(req);
+      if (!pc.ok) return json({ ok: false, message: `${pc.message} Nothing was sent.` }, pc.status);
+    }
     const c = await startFromInput(input);
     return await persistAndRespond(c, c.status === "REJECTED" ? 422 : 201);
   } catch (e) {

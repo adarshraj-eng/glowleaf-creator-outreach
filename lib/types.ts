@@ -56,8 +56,8 @@ export type Message = {
   at_minute: number;
   invite_id?: string;
   audience: "creator" | "manager";
-  /** Real delivery through Resend, only when the campaign has real_email on (see lib/mailer.ts). */
-  delivery?: { status: "sent" | "failed" | "skipped" | "unknown"; id?: string; error?: string };
+  /** Real delivery through the connected Gmail, only when the campaign has real_email on (see lib/mailer.ts). */
+  delivery?: { status: "sent" | "failed" | "skipped" | "unknown"; id?: string; thread_id?: string; error?: string };
 };
 
 export type Thread = {
@@ -88,7 +88,7 @@ export type CampaignOptions = {
   final_wait_minutes: number;
   /** Hard stop: everything still open is closed at this minute (owner expects <= 2h). */
   window_minutes: number;
-  /** Also deliver emails for real through Resend (opt-in; off by default and for /api/run). */
+  /** Also send emails for real from the connected Gmail (opt-in behind a passcode; never for /api/run). */
   real_email?: boolean;
 };
 
@@ -106,6 +106,8 @@ export type Campaign = {
   errors: Issue[];
   summary_sent: boolean;
   next_message_id: number;
+  /** Gmail message ids already read back into the campaign (real-email campaigns only). */
+  gmail_seen?: string[];
 };
 
 export type Understanding = {

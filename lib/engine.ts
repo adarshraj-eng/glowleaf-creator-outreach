@@ -19,7 +19,10 @@ import {
 } from "./types";
 
 export function newId() {
-  return "cmp_" + Math.random().toString(36).slice(2, 10);
+  // Unguessable: campaign ids are the only key to a campaign's API routes.
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  return "cmp_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Minutes since upload, including any fast-forward. */
