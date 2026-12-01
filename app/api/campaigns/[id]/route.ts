@@ -13,7 +13,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const { id } = await ctx.params;
     const res = await withCampaign(id, (c) => {
       advance(c, elapsedMinutes(c));
-      return json(view(c));
+      return () => json(view(c));
     });
     return res ?? notFound();
   } catch (e) {

@@ -14,7 +14,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     const res = await withCampaign(id, (c) => {
       if (c.status === "REJECTED") return json({ ok: false, message: "This campaign was rejected, nothing to simulate." }, 400);
       simulateCreators(c);
-      return json(view(c));
+      return () => json(view(c));
     });
     return res ?? notFound();
   } catch (e) {

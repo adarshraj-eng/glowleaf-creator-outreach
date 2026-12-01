@@ -22,7 +22,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (fields.error) return json({ ok: false, message: fields.error }, 400);
       if (!fields.text?.trim()) return json({ ok: false, message: EMPTY_REPLY_MESSAGE }, 400);
       const result = receiveReply(c, toReply(c, fields, fields.text), elapsedMinutes(c));
-      return json({ ...view(c), reply_result: result });
+      return () => json({ ...view(c), reply_result: result });
     });
     return res ?? notFound();
   } catch (e) {

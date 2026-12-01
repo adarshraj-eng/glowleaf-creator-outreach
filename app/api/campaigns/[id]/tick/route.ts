@@ -16,7 +16,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if ("error" in tick) return json({ ok: false, message: tick.error }, 400);
       c.skew_minutes += tick.minutes;
       advance(c, elapsedMinutes(c));
-      return json(view(c));
+      return () => json(view(c));
     });
     return res ?? notFound();
   } catch (e) {

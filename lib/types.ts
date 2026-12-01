@@ -56,6 +56,8 @@ export type Message = {
   at_minute: number;
   invite_id?: string;
   audience: "creator" | "manager";
+  /** Real delivery through Resend, only when the campaign has real_email on (see lib/mailer.ts). */
+  delivery?: { status: "sent" | "failed" | "skipped" | "unknown"; id?: string; error?: string };
 };
 
 export type Thread = {
@@ -86,6 +88,8 @@ export type CampaignOptions = {
   final_wait_minutes: number;
   /** Hard stop: everything still open is closed at this minute (owner expects <= 2h). */
   window_minutes: number;
+  /** Also deliver emails for real through Resend (opt-in; off by default and for /api/run). */
+  real_email?: boolean;
 };
 
 export type Campaign = {

@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { deliverPending } from "./mailer";
 import type { Campaign } from "./types";
 
 type Globals = {
@@ -180,17 +181,25 @@ async function redisLock(id: string): Promise<(() => Promise<void>) | null> {
  * `fn` mutates the campaign and returns whatever the route needs. Returns null when the campaign does not exist.
  * If `fn` throws, nothing is saved and the error propagates.
  */
-export async function withCampaign<T>(id: string, fn: (c: Campaign) => T | Promise<T>): Promise<T | null> {
+export async function withCampaign<T>(
+  id: string,
+  fn: (c: Campaign) => T | (() => T) | Promise<T | (() => T)>,
+): Promise<T | null> {
   if (!safe(id)) return null;
   const releaseLocal = await localLock(id);
   try {
-    const releaseRemote = redisConfig() ? await redisLock(id) : null;
+    const shared = Boolean(redisConfig());
+    const releaseRemote = shared ? await redisLock(id) : null;
     try {
       const c = await loadCampaign(id);
       if (!c) return null;
       const result = await fn(c);
+      // Real email only goes out while we hold the cross-instance lock, so two instances can't both send it.
+      // Without the lock the emails stay pending and the next request delivers them.
+      if (!shared || releaseRemote) await deliverPending(c);
       await saveCampaign(c);
-      return result;
+      // A function result is built after delivery and saving, so the response shows the delivery status.
+      return typeof result === "function" ? (result as () => T)() : result;
     } finally {
       if (releaseRemote) await releaseRemote();
     }

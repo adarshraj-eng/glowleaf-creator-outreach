@@ -6,6 +6,7 @@ import { buildRoster, parseWorkbook, type ParseResult } from "./parse";
 import {
   counts, createCampaign, elapsedMinutes, managerEmailsFrom, rejectCampaign, summaryLines, type Reply,
 } from "./engine";
+import { deliverPending } from "./mailer";
 import { saveCampaign } from "./store";
 import type { Campaign, CampaignOptions, Issue } from "./types";
 
@@ -59,6 +60,8 @@ export function optionsFrom(src: Record<string, unknown> | URLSearchParams | For
   if (r) o.reminder_after_minutes = r;
   if (f) o.final_wait_minutes = f;
   if (w) o.window_minutes = w;
+  const real = get("real_email");
+  if (real === true || real === 1 || (typeof real === "string" && /^(?:true|1|on|yes)$/i.test(real.trim()))) o.real_email = true;
   return o;
 }
 
@@ -228,6 +231,7 @@ export async function startFromInput(input: RosterInput): Promise<Campaign> {
   const c = parsed.roster
     ? createCampaign(parsed.roster, parsed.warnings, options)
     : rejectCampaign(parsed.errors, managerEmails);
+  if (!parsed.roster && options.real_email) c.options.real_email = true; // the manager's roster-error email goes out for real too
   return c;
 }
 
@@ -585,6 +589,7 @@ export function view(c: Campaign, nowMs = Date.now()) {
 }
 
 export async function persistAndRespond(c: Campaign, status = 200) {
+  await deliverPending(c);
   await saveCampaign(c);
   return json(view(c), status);
 }

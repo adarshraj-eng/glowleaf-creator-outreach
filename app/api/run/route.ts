@@ -25,6 +25,7 @@ export async function POST(req: Request) {
   try {
     const input = await readRoster(req);
     const c = await startFromInput(input);
+    delete c.options.real_email; // one-shot test runs never send real email (protects the daily quota)
     if (c.status === "REJECTED") {
       await saveCampaign(c);
       return json(view(c), 422);

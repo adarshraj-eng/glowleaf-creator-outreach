@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 type Msg = {
   id: number; direction: "out" | "in"; kind: string; to?: string; from?: string; subject: string; body: string;
   at_minute: number; invite_id?: string; audience: "creator" | "manager";
+  delivery?: { status: "sent" | "failed" | "skipped" | "unknown"; error?: string };
 };
 type ThreadView = {
   invite_id: string; creator_id: string; creator_name: string; creator_email: string; campaign: string;
@@ -42,6 +43,8 @@ export default function Home() {
   const [over, setOver] = useState(false);
   const [reminder, setReminder] = useState(45);
   const [finalWait, setFinalWait] = useState(45);
+  const [emailMode, setEmailMode] = useState<"resend" | "simulated">("simulated");
+  const [realEmail, setRealEmail] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const id = view?.campaign_id;
   const running = view?.status === "RUNNING";
@@ -70,11 +73,20 @@ export default function Home() {
       fd.append("file", file);
       fd.append("reminder_after_minutes", String(reminder));
       fd.append("final_wait_minutes", String(finalWait));
+      if (realEmail && emailMode === "resend") fd.append("real_email", "true");
       setSelected(null);
       await call("/api/campaigns", { method: "POST", body: fd });
     },
-    [call, reminder, finalWait],
+    [call, reminder, finalWait, realEmail, emailMode],
   );
+
+  // Is real email delivery (Resend) configured on the server?
+  useEffect(() => {
+    fetch("/api/health", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => d.email === "resend" && setEmailMode("resend"))
+      .catch(() => {});
+  }, []);
 
   const useDemo = async () => {
     const res = await fetch("/api/template?demo=1");
@@ -158,6 +170,17 @@ export default function Home() {
           <button className="primary" onClick={useDemo} disabled={busy}>Try the demo roster (11 creators)</button>
           <span className="muted small">Uses made-up creators so you can see every case: yes, counter, over the cap, exclusivity, silence.</span>
         </div>
+        <label className="small" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, color: "var(--text)" }}>
+          <input
+            type="checkbox"
+            checked={realEmail && emailMode === "resend"}
+            disabled={emailMode !== "resend"}
+            onChange={(e) => setRealEmail(e.target.checked)}
+          />
+          {emailMode === "resend"
+            ? "Also send every email for real (Resend), delivered to the test inbox"
+            : "Real email sending is off on this server (emails are simulated and shown below)"}
+        </label>
         <details style={{ marginTop: 12 }}>
           <summary>Timing options</summary>
           <div className="opts">
@@ -268,6 +291,17 @@ export default function Home() {
                             <span>{m.direction === "out" ? `To ${m.to}` : `From ${m.from}`}</span>
                             <span>minute {m.at_minute.toFixed(0)}</span>
                             <span>{m.kind}</span>
+                            {m.delivery && (
+                              <span title={m.delivery.error ?? "Delivered to the test inbox"}>
+                                {m.delivery.status === "sent"
+                                  ? "✉ sent for real"
+                                  : m.delivery.status === "failed"
+                                    ? "⚠ delivery failed"
+                                    : m.delivery.status === "unknown"
+                                      ? "? delivery unconfirmed"
+                                      : "not sent"}
+                              </span>
+                            )}
                           </div>
                           <div className="subj">{m.subject}</div>
                           <pre>{m.body}</pre>
