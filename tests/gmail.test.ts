@@ -6,8 +6,8 @@ import { kvSet } from "../lib/store";
 import type { Campaign } from "../lib/types";
 
 const roster = {
-  creators: [{ creator_id: "C001", name: "Riya Kapoor", email: "riya@example.com", niche: "Skincare", standard_fee: 10000, max_fee: 14000 }],
-  invitations: [{ invite_id: "INV-001", creator_id: "C001", campaign: "Glow Serum Launch", deliverables: "1 Reel", post_deadline: "2026-12-15", manager_email: "mgr@example.com" }],
+  creators: [{ creator_id: "C001", name: "Riya Kapoor", email: "riya@glowmail.in", niche: "Skincare", standard_fee: 10000, max_fee: 14000 }],
+  invitations: [{ invite_id: "INV-001", creator_id: "C001", campaign: "Glow Serum Launch", deliverables: "1 Reel", post_deadline: "2026-12-15", manager_email: "mgr@glowmail.in" }],
 };
 
 type Call = { url: string; init?: RequestInit };
@@ -32,7 +32,7 @@ function fakeGoogle(opts: { sendStatus?: number; sendThrows?: Error; replies?: R
         labelIds: r.sent ? ["SENT"] : ["INBOX"],
         payload: {
           mimeType: "text/plain",
-          headers: [{ name: "From", value: "Riya <riya@example.com>" }, { name: "Subject", value: "Re: [INV-001] Collaboration invite" }],
+          headers: [{ name: "From", value: "Riya <riya@glowmail.in>" }, { name: "Subject", value: "Re: [INV-001] Collaboration invite" }],
           body: { data: Buffer.from(r.text).toString("base64url") },
         },
       }));
@@ -89,7 +89,7 @@ describe("Gmail OAuth sending", () => {
     expect(sends).toHaveLength(1);
     expect((sends[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer ya29.test");
     const mime = Buffer.from(JSON.parse(String(sends[0].init?.body)).raw, "base64url").toString("utf8");
-    expect(mime).toContain("To: riya@example.com");
+    expect(mime).toContain("To: riya@glowmail.in");
     expect(mime).toContain("From: Glowleaf Creator Partnerships <brand@gmail.com>");
     expect(c.messages[0].delivery).toMatchObject({ status: "sent", id: "m1", thread_id: "t1" });
     await deliverPending(c, g.f);
@@ -117,7 +117,7 @@ describe("Gmail OAuth sending", () => {
     expect(t.calls.filter((x) => x.url.endsWith("/messages/send"))).toHaveLength(1);
 
     const big = {
-      creators: Array.from({ length: 5 }, (_, i) => ({ ...roster.creators[0], creator_id: `C${i}`, email: `c${i}@example.com` })),
+      creators: Array.from({ length: 5 }, (_, i) => ({ ...roster.creators[0], creator_id: `C${i}`, email: `c${i}@glowmail.in` })),
       invitations: Array.from({ length: 5 }, (_, i) => ({ ...roster.invitations[0], invite_id: `INV-${i}`, creator_id: `C${i}` })),
     };
     const c2 = createCampaign(big, [], { real_email: true });
@@ -128,7 +128,7 @@ describe("Gmail OAuth sending", () => {
 
   it("caps real emails per campaign", async () => {
     const big = {
-      creators: Array.from({ length: 40 }, (_, i) => ({ ...roster.creators[0], creator_id: `C${i}`, email: `c${i}@example.com` })),
+      creators: Array.from({ length: 40 }, (_, i) => ({ ...roster.creators[0], creator_id: `C${i}`, email: `c${i}@glowmail.in` })),
       invitations: Array.from({ length: 40 }, (_, i) => ({ ...roster.invitations[0], invite_id: `INV-${i}`, creator_id: `C${i}` })),
     };
     const c = createCampaign(big, [], { real_email: true });
@@ -165,10 +165,32 @@ describe("Gmail routes", () => {
   });
   const json = { creators: roster.creators, invitations: roster.invitations, real_email: true };
 
-  it("real email without the passcode is refused, and nothing is created or sent", async () => {
+  it("with Gmail connected, an uploaded roster sends real email by default (no passcode); test addresses stay simulated", async () => {
+    await connect();
+    const sends: string[] = [];
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com")) return Response.json({ access_token: "ya29.test" });
+      if (url.endsWith("/messages/send")) {
+        sends.push(Buffer.from(JSON.parse(String(init?.body)).raw, "base64url").toString("utf8"));
+        return Response.json({ id: "m" + sends.length, threadId: "t" + sends.length });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    const body = {
+      creators: [roster.creators[0], { ...roster.creators[0], creator_id: "C002", email: "fake@example.com" }],
+      invitations: [roster.invitations[0], { ...roster.invitations[0], invite_id: "INV-002", creator_id: "C002" }],
+    };
     const { POST } = await import("../app/api/campaigns/route");
-    const res = await POST(new Request("http://x/api/campaigns", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json) }));
-    expect(res.status).toBe(403);
+    const res = await POST(new Request("http://x/api/campaigns", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+    spy.mockRestore();
+    expect(res.status).toBe(201);
+    const d = await res.json();
+    expect(d.options.real_email).toBe(true);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toContain("To: riya@glowmail.in");
+    const byInvite = Object.fromEntries(d.emails_to_creators.map((m: { invite_id: string; delivery: { status: string } }) => [m.invite_id, m.delivery.status]));
+    expect(byInvite).toEqual({ "INV-001": "sent", "INV-002": "skipped" });
   });
 
   it("sign-in needs the passcode and returns a Google consent URL", async () => {
@@ -255,7 +277,7 @@ describe("Gmail hardening (security review)", () => {
   it("applies a reply at the minute it arrived, so no reminder goes to a creator who already answered", async () => {
     const created = 1_000_000;
     const c = sentCampaign(created);
-    const f = threadFetch([{ id: "r1", from: "riya@example.com", text: "Yes, happy to do it", at: created + 10 * 60000 }]);
+    const f = threadFetch([{ id: "r1", from: "riya@glowmail.in", text: "Yes, happy to do it", at: created + 10 * 60000 }]);
     await syncInbox(c, 95, f);
     expect(c.threads[0].status).toBe("CONFIRMED");
     expect(c.messages.some((m) => m.kind === "reminder")).toBe(false);
@@ -277,7 +299,7 @@ describe("Gmail hardening (security review)", () => {
     expect(await consumeState(again.state, stateHash(again.state))).toBe(true);
   });
 
-  it("fast-forward and simulated creators are refused on a real-email campaign; manual replies need the passcode", async () => {
+  it("fast-forward and simulated creators are refused on a campaign that emails real people; manual replies are allowed", async () => {
     const { saveCampaign } = await import("../lib/store");
     const c = createCampaign(roster, [], { real_email: true });
     c.messages[0].delivery = { status: "sent", id: "m0", thread_id: "t1" };
@@ -288,7 +310,9 @@ describe("Gmail hardening (security review)", () => {
     const sim = (await import("../app/api/campaigns/[id]/simulate/route")).POST;
     expect((await sim(new Request("http://x", { method: "POST" }), ctx)).status).toBe(409);
     const reply = (await import("../app/api/campaigns/[id]/reply/route")).POST;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 500 }));
     const r = await reply(new Request("http://x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invite_id: "INV-001", body: "Yes" }) }), ctx);
-    expect(r.status).toBe(403);
+    spy.mockRestore();
+    expect(r.status).toBe(200);
   });
 });

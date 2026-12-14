@@ -7,7 +7,8 @@ import {
   counts, createCampaign, elapsedMinutes, managerEmailsFrom, rejectCampaign, summaryLines, type Reply,
 } from "./engine";
 import { deliverPending } from "./mailer";
-import { saveCampaign } from "./store";
+import { getConnection } from "./gmail";
+import { saveCampaign, trackRunning } from "./store";
 import type { Campaign, CampaignOptions, Issue } from "./types";
 
 export const CORS = {
@@ -231,7 +232,12 @@ export async function startFromInput(input: RosterInput): Promise<Campaign> {
   const c = parsed.roster
     ? createCampaign(parsed.roster, parsed.warnings, options)
     : rejectCampaign(parsed.errors, managerEmails);
-  if (!parsed.roster && options.real_email) c.options.real_email = true; // the manager's roster-error email goes out for real too
+  // With a Gmail account connected, every roster uploaded here sends real email (reserved test addresses such as
+  // example.com stay simulated). POST /api/run turns this off again: one-shot test runs never send.
+  if (await getConnection().catch(() => null)) {
+    c.options.real_email = true;
+    if (c.status === "RUNNING") await trackRunning(c.id).catch(() => {});
+  }
   return c;
 }
 

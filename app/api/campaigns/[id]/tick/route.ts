@@ -1,5 +1,6 @@
 import { errorResponse, json, notFound, preflight, readTickMinutes, view } from "@/lib/api";
 import { advance, elapsedMinutes } from "@/lib/engine";
+import { hasRealRecipients } from "@/lib/mailer";
 import { loadCampaign, withCampaign } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -11,9 +12,10 @@ export const OPTIONS = preflight;
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
-    // Real emails run on the real clock with real replies: no fast-forward or simulated creators.
-    if ((await loadCampaign(id))?.options.real_email) {
-      return json({ ok: false, message: "Not available on a campaign that sends real emails." }, 409);
+    // Campaigns that email real people run on the real clock with real replies: no fast-forward or simulated
+    // creators. Campaigns whose creators all use test addresses (example.com etc.) are simulated, so both work.
+    if (hasRealRecipients(await loadCampaign(id))) {
+      return json({ ok: false, message: "This campaign emails real people, so it runs on the real clock: replies are read from the inbox." }, 409);
     }
     const tick = await readTickMinutes(req);
     const res = await withCampaign(id, (c) => {

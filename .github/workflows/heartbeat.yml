@@ -1,0 +1,16 @@
+name: Campaign heartbeat
+
+# Every 5 minutes, ask the live app to move running campaigns forward: read creator replies from Gmail,
+# send reminders that are due, and send the manager's summary when everything is settled.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call /api/cron
+        run: curl -fsS --max-time 90 https://glowleaf-creator-outreach-six.vercel.app/api/cron

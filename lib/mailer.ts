@@ -13,7 +13,18 @@
 
 import { accessToken, getThread, rawMessage, sendEmail } from "./gmail";
 import { receiveReply } from "./engine";
+import { kvGet, kvSet } from "./store";
 import type { Campaign } from "./types";
+
+/** Reserved example/test domains never get real email (they would only bounce). */
+export function isTestAddress(email: string | undefined): boolean {
+  const domain = (email ?? "").split("@")[1]?.trim().toLowerCase() ?? "";
+  return !domain || /(^|\.)(example\.(com|org|net)|test|invalid|localhost|example)$/.test(domain);
+}
+
+/** Real emails allowed per day across all campaigns (protects the Gmail account from abuse of the public site). */
+export const DAILY_LIMIT = Number(process.env.DAILY_EMAIL_LIMIT ?? 150);
+const dayKey = () => `mail-day:${new Date().toISOString().slice(0, 10)}`;
 
 export const MAX_REAL_PER_CAMPAIGN = 30;
 const SEND_BUDGET_MS = 3000;
@@ -45,16 +56,23 @@ export async function deliverPending(c: Campaign, fetchImpl: typeof fetch = fetc
   const room = Math.max(0, MAX_REAL_PER_CAMPAIGN - used);
   for (const m of pending.slice(room)) m.delivery = { status: "skipped", error: `Real-email limit of ${MAX_REAL_PER_CAMPAIGN} per campaign reached` };
 
+  let sentToday = Number((await kvGet(dayKey())) ?? 0);
   const started = Date.now();
   for (const m of pending.slice(0, room)) {
     if (Date.now() - started > SEND_BUDGET_MS) break; // the rest go out on the next request
-    if (!m.to) {
-      m.delivery = { status: "skipped", error: "No recipient" };
+    if (!m.to || isTestAddress(m.to)) {
+      m.delivery = { status: "skipped", error: "Test address (example.com etc.): shown here, not emailed" };
+      continue;
+    }
+    if (sentToday >= DAILY_LIMIT) {
+      m.delivery = { status: "skipped", error: "Daily real-email limit reached" };
       continue;
     }
     try {
       const sent = await sendEmail(auth.token, rawMessage(auth.email, m.to, m.subject, m.body), fetchImpl);
       m.delivery = { status: "sent", id: sent.id, thread_id: sent.threadId };
+      sentToday++;
+      await kvSet(dayKey(), String(sentToday), 2 * 86400);
     } catch (err) {
       const e = err as Error & { status?: number; name?: string };
       if (e.name === "TimeoutError" || e.name === "AbortError" || /timed? ?out|aborted/i.test(e.message)) {
@@ -124,4 +142,9 @@ export async function syncInbox(c: Campaign, atMin: number, fetchImpl: typeof fe
   }
   c.gmail_seen = [...seen].slice(-500);
   return fresh.length;
+}
+
+/** True when the campaign really emails at least one creator (not only example.com-style test addresses). */
+export function hasRealRecipients(c: Campaign | null): boolean {
+  return Boolean(c?.options.real_email && c.threads.some((t) => !isTestAddress(t.creator.email)));
 }

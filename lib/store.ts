@@ -241,3 +241,25 @@ export async function kvDel(key: string): Promise<void> {
   kvMem.delete(key);
   if (redisConfig()) await redis(["DEL", `glowleaf:kv:${key}`]);
 }
+
+/* Campaigns the background job (/api/cron) keeps moving: reading replies, reminders, the summary. */
+const RUNNING_KEY = "running-campaigns";
+
+export async function runningIds(): Promise<string[]> {
+  try {
+    const v = JSON.parse((await kvGet(RUNNING_KEY)) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && safe(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function trackRunning(id: string): Promise<void> {
+  const ids = await runningIds();
+  if (!ids.includes(id)) await kvSet(RUNNING_KEY, JSON.stringify([...ids, id].slice(-200)));
+}
+
+export async function untrackRunning(id: string): Promise<void> {
+  const ids = await runningIds();
+  if (ids.includes(id)) await kvSet(RUNNING_KEY, JSON.stringify(ids.filter((x) => x !== id)));
+}
