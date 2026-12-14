@@ -22,13 +22,14 @@ export async function GET() {
     let moved = 0;
     for (const id of await runningIds()) {
       if (Date.now() - started > BUDGET_MS) break;
-      const status = await withCampaign(id, async (c) => {
+      const state = await withCampaign(id, async (c) => {
         await syncInbox(c, elapsedMinutes(c));
         advance(c, elapsedMinutes(c));
-        return c.status;
+        // Emails still queued (e.g. after Gmail's per-minute limit) are sent by withCampaign after this returns.
+        return () => ({ running: c.status === "RUNNING", queued: c.options.real_email ? c.messages.some((m) => m.direction === "out" && !m.delivery) : false });
       });
       moved++;
-      if (status === null || status !== "RUNNING") {
+      if (state === null || (!state.running && !state.queued)) {
         await untrackRunning(id);
         done.push(id);
       }

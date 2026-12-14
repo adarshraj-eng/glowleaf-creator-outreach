@@ -78,10 +78,16 @@ export async function deliverPending(c: Campaign, fetchImpl: typeof fetch = fetc
       if (e.name === "TimeoutError" || e.name === "AbortError" || /timed? ?out|aborted/i.test(e.message)) {
         m.delivery = { status: "unknown", error: "No answer from Gmail in time; the email may have been sent" };
       } else {
-        m.delivery = { status: "failed", error: e.status === 429 ? "Gmail sending limit reached" : "Gmail refused the email" };
+        // Gmail's per-minute quota is temporary: leave the email pending so the next request (or the 5-minute
+        // heartbeat) sends it. Anything else is a real refusal.
+        const rateLimited = e.status === 429 || /quota|rate ?limit|too many/i.test(e.message);
+        if (rateLimited) {
+          console.error(`[mailer] ${c.id}: Gmail rate limit; will retry`, e.message);
+          break;
+        }
+        m.delivery = { status: "failed", error: "Gmail refused the email" };
       }
       console.error(`[mailer] ${c.id}: Gmail send failed`, e.message);
-      if (e.status === 429) break;
     }
   }
 }

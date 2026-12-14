@@ -240,7 +240,10 @@ export async function getThread(token: string, threadId: string, fetchImpl: type
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`Gmail thread read failed (HTTP ${res.status})`);
+  if (!res.ok) {
+    const why = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? "";
+    throw new Error(`Gmail thread read failed (HTTP ${res.status}) ${why}`.trim());
+  }
   const data = (await res.json()) as { messages?: { id: string; labelIds?: string[]; internalDate?: string; payload?: Part }[] };
   return (data.messages ?? []).map((m) => {
     const h = (name: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === name)?.value ?? "";
