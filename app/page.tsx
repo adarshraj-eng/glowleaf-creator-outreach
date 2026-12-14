@@ -49,7 +49,6 @@ export default function Home() {
     account: null,
   });
   const [passcode, setPasscode] = useState("");
-  const [realEmail, setRealEmail] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const id = view?.campaign_id;
@@ -79,12 +78,10 @@ export default function Home() {
       fd.append("file", file);
       fd.append("reminder_after_minutes", String(reminder));
       fd.append("final_wait_minutes", String(finalWait));
-      const real = realEmail && gmail.connected;
-      if (real) fd.append("real_email", "true");
       setSelected(null);
-      await call("/api/campaigns", { method: "POST", body: fd, headers: real ? { "X-Send-Passcode": passcode } : undefined });
+      await call("/api/campaigns", { method: "POST", body: fd });
     },
-    [call, reminder, finalWait, realEmail, gmail.connected, passcode],
+    [call, reminder, finalWait],
   );
 
   // Is a Gmail account connected for real sending? Also report the result of a Google sign-in redirect.
@@ -96,7 +93,7 @@ export default function Home() {
     const q = new URLSearchParams(window.location.search).get("gmail");
     if (q) {
       const msg: Record<string, string> = {
-        connected: "Gmail connected. Tick “send real emails” before uploading a roster.",
+        connected: "Gmail connected. Rosters uploaded here now send real emails.",
         cancelled: "Google sign-in was cancelled.",
         expired: "The sign-in link expired. Please try again.",
         error: "Google sign-in failed. Please try again.",
@@ -113,6 +110,14 @@ export default function Home() {
     const d = await res.json().catch(() => ({}));
     if (res.ok && d.url) window.location.href = d.url;
     else setErr(d.message ?? "Could not start Google sign-in");
+  };
+
+  const disconnectGmail = async () => {
+    setErr(null);
+    const res = await fetch("/api/auth/google", { method: "DELETE", headers: { "X-Send-Passcode": passcode } });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) setGmail((g) => ({ ...g, connected: false, account: null }));
+    else setErr(d.message ?? "Could not disconnect Gmail");
   };
 
   const useDemo = async () => {
@@ -197,27 +202,30 @@ export default function Home() {
           <button className="primary" onClick={useDemo} disabled={busy}>Try the demo roster (11 creators)</button>
           <span className="muted small">Uses made-up creators so you can see every case: yes, counter, over the cap, exclusivity, silence.</span>
         </div>
-        {gmail.configured ? (
-          <div className="row" style={{ marginTop: 12 }}>
-            <input
-              type="password"
-              aria-label="Owner passcode"
-              placeholder="Owner passcode"
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              style={{ width: 170, font: "inherit", padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "var(--text)" }}
-            />
-            {gmail.connected ? (
-              <label className="small" style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--text)" }}>
-                <input type="checkbox" checked={realEmail} onChange={(e) => setRealEmail(e.target.checked)} />
-                Send real emails from Gmail ({gmail.account}) and read replies automatically
-              </label>
-            ) : (
-              <button className="small" onClick={connectGmail} disabled={!passcode}>Connect Gmail (Sign in with Google)</button>
-            )}
-          </div>
-        ) : (
-          <p className="muted small" style={{ marginBottom: 0 }}>Emails are simulated and shown below (Gmail sending is not set up on this server).</p>
+        <p className="small" style={{ margin: "12px 0 0" }}>
+          {gmail.connected
+            ? `✉ Emails go out for real from ${gmail.account} to the addresses in your roster, and replies are read automatically. example.com addresses are simulated.`
+            : "Emails are simulated and shown below (no Gmail account is connected)."}
+        </p>
+        {gmail.configured && (
+          <details style={{ marginTop: 12 }}>
+            <summary>Owner settings</summary>
+            <div className="row" style={{ marginTop: 10 }}>
+              <input
+                type="password"
+                aria-label="Owner passcode"
+                placeholder="Owner passcode"
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                style={{ width: 170, font: "inherit", padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "var(--text)" }}
+              />
+              {gmail.connected ? (
+                <button className="small" onClick={disconnectGmail} disabled={!passcode}>Disconnect Gmail</button>
+              ) : (
+                <button className="small" onClick={connectGmail} disabled={!passcode}>Connect Gmail (Sign in with Google)</button>
+              )}
+            </div>
+          </details>
         )}
         {notice && <div className="alert warn" style={{ marginTop: 12, marginBottom: 0 }}>{notice}</div>}
         <details style={{ marginTop: 12 }}>
